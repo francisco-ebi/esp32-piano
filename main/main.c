@@ -1,0 +1,172 @@
+/*
+ * main.c — ESP32-S3-Box-3 MIDI Chord Generator
+ *
+ * Orchestrates all subsystems:
+ *   1. BSP init (I2C, display, touch, LVGL)
+ *   2. Audio HAL init (ES8311 codec)
+ *   3. Synth engine init (wavetable, render task on Core 1)
+ *   4. UI init (LVGL chord-selector screen)
+ *   5. USB MIDI Host init (device enumeration + parsing)
+ *   6. Main event loop (MIDI note queue + quality change queue)
+ *
+ * MIDI notes outside C4-B4 (60-71) are ignored.
+ * A new note replaces the current chord (single-root polyphony).
+ */
+
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "esp_log.h"
+
+#include "bsp/esp-box-3.h"
+
+#include "chord_engine.h"
+#include "audio_hal.h"
+#include "synth_engine.h"
+#include "usb_midi_host.h"
+#include "ui.h"
+
+static const char *TAG = "main";
+
+/* ── Configuration ────────────────────────────────────────────── */
+
+#define MIDI_NOTE_MIN   60      /* C4 */
+#define MIDI_NOTE_MAX   71      /* B4 */
+#define MIDI_QUEUE_LEN  16
+#define QUALITY_QUEUE_LEN 4
+
+/* ── Application state ────────────────────────────────────────── */
+
+static chord_quality_t s_current_quality = CHORD_MAJOR;
+static uint8_t         s_current_root    = 0;
+static bool            s_note_active     = false;
+
+static QueueHandle_t   s_midi_queue      = NULL;
+static QueueHandle_t   s_quality_queue   = NULL;
+
+/* ── Event handlers ───────────────────────────────────────────── */
+
+static void handle_note_on(uint8_t note)
+{
+    s_current_root = note;
+    s_note_active  = true;
+
+    chord_t chord = chord_build(note, s_current_quality);
+    synth_set_chord(&chord);
+
+    bsp_display_lock(0);
+    ui_update_note(midi_note_name(note));
+    ui_update_chord(&chord);
+    bsp_display_unlock();
+
+    ESP_LOGI(TAG, "Note ON: %s  → %s %s",
+             midi_note_name(note),
+             midi_note_name(chord.notes[0]),
+             chord_quality_name(s_current_quality));
+}
+
+static void handle_note_off(uint8_t note)
+{
+    /* Only silence if the released note is the active root */
+    if (note != s_current_root) return;
+
+    s_note_active = false;
+    synth_note_off();
+
+    bsp_display_lock(0);
+    ui_update_note("---");
+    bsp_display_unlock();
+
+    ESP_LOGI(TAG, "Note OFF: %s", midi_note_name(note));
+}
+
+static void handle_quality_change(chord_quality_t quality)
+{
+    s_current_quality = quality;
+    ESP_LOGI(TAG, "Quality → %s", chord_quality_name(quality));
+
+    /* If a note is currently held, rebuild the chord immediately */
+    if (s_note_active) {
+        chord_t chord = chord_build(s_current_root, quality);
+        synth_set_chord(&chord);
+
+        bsp_display_lock(0);
+        ui_update_chord(&chord);
+        bsp_display_unlock();
+    }
+}
+
+/* ── App entry point ──────────────────────────────────────────── */
+
+void app_main(void)
+{
+
+    ESP_LOGI(TAG, "═══ ESP32-S3-Box-3 MIDI Chord Generator ═══");
+
+    /* ──── 1. BSP: I2C bus (needed by display, touch, codec) ──── */
+    ESP_ERROR_CHECK(bsp_i2c_init());
+    ESP_LOGI(TAG, "I2C initialised");
+
+    /* ──── 2. BSP: Display + LVGL ──── */
+    bsp_display_start();
+    bsp_display_brightness_set(100);
+    ESP_LOGI(TAG, "Display + LVGL started");
+
+    /* ──── 3. Audio HAL (ES8311 codec) ──── */
+    ESP_ERROR_CHECK(audio_hal_init());
+
+    /* ──── 4. Synth engine (starts render task on Core 1) ──── */
+    ESP_ERROR_CHECK(synth_init(audio_hal_get_codec()));
+
+    /* ──── 5. Queues ──── */
+    s_midi_queue    = xQueueCreate(MIDI_QUEUE_LEN,
+                                   sizeof(midi_note_event_t));
+    s_quality_queue = xQueueCreate(QUALITY_QUEUE_LEN,
+                                   sizeof(chord_quality_t));
+    assert(s_midi_queue && s_quality_queue);
+
+    /* ──── 6. LVGL UI ──── */
+    bsp_display_lock(0);
+    ESP_ERROR_CHECK(ui_init(s_quality_queue));
+    bsp_display_unlock();
+    ESP_LOGI(TAG, "UI ready");
+
+    /* ──── 7. USB MIDI Host ──── */
+    esp_err_t err = usb_midi_host_init(s_midi_queue);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "USB Host failed to start: %s", esp_err_to_name(err));
+        ui_update_note("USB ERR");
+    }
+
+    ESP_LOGI(TAG, "All systems go — connect a MIDI keyboard!");
+    ESP_LOGI(TAG, "Listening for notes C4–B4 (MIDI 60–71)");
+
+    /* ──── 8. Main event loop ──── */
+    while (true) {
+
+        /* --- Check for chord quality changes (non-blocking) --- */
+        chord_quality_t new_quality;
+        while (xQueueReceive(s_quality_queue, &new_quality, 0) == pdTRUE) {
+            handle_quality_change(new_quality);
+        }
+
+        /* --- Wait for MIDI note events (blocks up to 50 ms) --- */
+        midi_note_event_t midi_ev;
+        if (xQueueReceive(s_midi_queue, &midi_ev,
+                          pdMS_TO_TICKS(50)) == pdTRUE) {
+
+            /* Filter to the accepted octave range */
+            if (midi_ev.note < MIDI_NOTE_MIN ||
+                midi_ev.note > MIDI_NOTE_MAX) {
+                continue;
+            }
+
+            if (midi_ev.velocity > 0) {
+                handle_note_on(midi_ev.note);
+            } else {
+                handle_note_off(midi_ev.note);
+            }
+        }
+    }
+}

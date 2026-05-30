@@ -1,0 +1,27 @@
+# ──────────────────────────────────────────────
+# ESP32-S3-Box-3  MIDI Chord Generator
+# sdkconfig.defaults
+# ──────────────────────────────────────────────
+
+# Target
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash (16 MB on Box-3)
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# PSRAM (16 MB Octal on Box-3)
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# Console → UART (USB-C port is used for MIDI Host, not serial)
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# FreeRTOS – 1 ms tick for responsive MIDI + UI
+CONFIG_FREERTOS_HZ=1000
+
+# LVGL extra fonts for the UI
+CONFIG_LV_FONT_MONTSERRAT_18=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_36=y

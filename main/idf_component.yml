@@ -1,0 +1,11 @@
+## Component dependencies for ESP32-S3-Box-3 MIDI Chord Generator
+dependencies:
+  ## Board Support Package – handles display, touch, audio codec, I2S, I2C
+  espressif/esp-box-3: "^3.2.0"
+
+  ## USB Host Library (provides usb/usb_host.h)
+  espressif/usb: "^1.4.1"
+
+  ## Minimum ESP-IDF version (USB Host + I2S drivers)
+  idf:
+    version: ">=5.1.0"

@@ -1,0 +1,11 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "chord_engine.c"
+        "audio_hal.c"
+        "synth_engine.c"
+        "usb_midi_host.c"
+        "ui.c"
+    INCLUDE_DIRS
+        "."
+)
