@@ -307,9 +307,6 @@ static void client_event_cb(const usb_host_client_event_msg_t *msg,
     case USB_HOST_CLIENT_EVENT_NEW_DEV:
         ESP_LOGI(TAG, "New USB device (addr %d)", msg->new_dev.address);
         s_new_dev_addr = msg->new_dev.address;
-        bsp_display_lock(0);
-        ui_update_status("USB: Device connected...", false);
-        bsp_display_unlock();
         break;
     case USB_HOST_CLIENT_EVENT_DEV_GONE:
         ESP_LOGW(TAG, "USB device disconnected");

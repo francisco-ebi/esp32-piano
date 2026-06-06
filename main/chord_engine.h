@@ -37,10 +37,25 @@ typedef struct {
     uint8_t         root;                   /* root MIDI note            */
 } chord_t;
 
+/* ── Scale descriptor ─────────────────────────────────────────── */
+
+#define SCALE_COUNT 8
+
+typedef struct {
+    const char *name;
+    uint8_t     intervals[12];
+    uint8_t     note_count;
+} scale_def_t;
+
+extern const scale_def_t s_scales[SCALE_COUNT];
+
 /* ── API ──────────────────────────────────────────────────────── */
 
 /** Build a chord from a root MIDI note and a quality. */
 chord_t chord_build(uint8_t root_note, chord_quality_t quality);
+
+/** Build a chord from a root MIDI note, a quality, and a scale index. */
+chord_t chord_build_quantized(uint8_t root_note, chord_quality_t quality, int scale_idx);
 
 /** Human-readable full name, e.g. "Major", "Dominant 7th". */
 const char *chord_quality_name(chord_quality_t quality);

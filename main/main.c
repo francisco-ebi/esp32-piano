@@ -37,15 +37,18 @@ static const char *TAG = "main";
 #define MIDI_NOTE_MAX   71      /* B4 */
 #define MIDI_QUEUE_LEN  16
 #define QUALITY_QUEUE_LEN 4
+#define SCALE_QUEUE_LEN   4
 
 /* ── Application state ────────────────────────────────────────── */
 
 static chord_quality_t s_current_quality = CHORD_MAJOR;
+static int             s_current_scale   = 0;   /* 0 = Chromatic */
 static uint8_t         s_current_root    = 0;
 static bool            s_note_active     = false;
 
 static QueueHandle_t   s_midi_queue      = NULL;
 static QueueHandle_t   s_quality_queue   = NULL;
+static QueueHandle_t   s_scale_queue     = NULL;
 
 /* ── Event handlers ───────────────────────────────────────────── */
 
@@ -54,7 +57,7 @@ static void handle_note_on(uint8_t note)
     s_current_root = note;
     s_note_active  = true;
 
-    chord_t chord = chord_build(note, s_current_quality);
+    chord_t chord = chord_build_quantized(note, s_current_quality, s_current_scale);
     synth_set_chord(&chord);
 
     bsp_display_lock(0);
@@ -62,10 +65,11 @@ static void handle_note_on(uint8_t note)
     ui_update_chord(&chord);
     bsp_display_unlock();
 
-    ESP_LOGI(TAG, "Note ON: %s  → %s %s",
+    ESP_LOGI(TAG, "Note ON: %s  → %s %s (Scale: %s)",
              midi_note_name(note),
              midi_note_name(chord.notes[0]),
-             chord_quality_name(s_current_quality));
+             chord_quality_name(chord.quality),
+             s_scales[s_current_scale].name);
 }
 
 static void handle_note_off(uint8_t note)
@@ -90,7 +94,24 @@ static void handle_quality_change(chord_quality_t quality)
 
     /* If a note is currently held, rebuild the chord immediately */
     if (s_note_active) {
-        chord_t chord = chord_build(s_current_root, quality);
+        chord_t chord = chord_build_quantized(s_current_root, quality, s_current_scale);
+        synth_set_chord(&chord);
+
+        bsp_display_lock(0);
+        ui_update_chord(&chord);
+        bsp_display_unlock();
+    }
+}
+
+static void handle_scale_change(int scale_idx)
+{
+    if (scale_idx < 0 || scale_idx >= SCALE_COUNT) return;
+    s_current_scale = scale_idx;
+    ESP_LOGI(TAG, "Scale → %s", s_scales[scale_idx].name);
+
+    /* If a note is currently held, rebuild the chord immediately */
+    if (s_note_active) {
+        chord_t chord = chord_build_quantized(s_current_root, s_current_quality, s_current_scale);
         synth_set_chord(&chord);
 
         bsp_display_lock(0);
@@ -111,7 +132,9 @@ void app_main(void)
                                    sizeof(midi_note_event_t));
     s_quality_queue = xQueueCreate(QUALITY_QUEUE_LEN,
                                    sizeof(chord_quality_t));
-    assert(s_midi_queue && s_quality_queue);
+    s_scale_queue   = xQueueCreate(SCALE_QUEUE_LEN,
+                                   sizeof(int));
+    assert(s_midi_queue && s_quality_queue && s_scale_queue);
 
     esp_err_t usb_err = usb_midi_host_init(s_midi_queue);
     if (usb_err != ESP_OK) {
@@ -135,7 +158,7 @@ void app_main(void)
 
     /* ──── 6. LVGL UI ──── */
     bsp_display_lock(0);
-    ESP_ERROR_CHECK(ui_init(s_quality_queue));
+    ESP_ERROR_CHECK(ui_init(s_quality_queue, s_scale_queue));
     
     /* Check last reset reason and show on UI if it was anomalous, else show USB status */
     esp_reset_reason_t reason = esp_reset_reason();
@@ -168,6 +191,12 @@ void app_main(void)
         chord_quality_t new_quality;
         while (xQueueReceive(s_quality_queue, &new_quality, 0) == pdTRUE) {
             handle_quality_change(new_quality);
+        }
+
+        /* --- Check for scale changes (non-blocking) --- */
+        int new_scale_idx;
+        while (xQueueReceive(s_scale_queue, &new_scale_idx, 0) == pdTRUE) {
+            handle_scale_change(new_scale_idx);
         }
 
         /* --- Wait for MIDI note events (blocks up to 50 ms) --- */

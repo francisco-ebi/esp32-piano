@@ -94,6 +94,16 @@ static void init_wavetable(synth_tone_t tone)
         float val = 0.0f;
         
         switch (tone) {
+        case SYNTH_TONE_E_PIANO: {
+            /* Electric Piano (Rhodes/FM style):
+               Fundamental + 2nd harmonic + 3rd harmonic + 8th harmonic (bell/tine) */
+            float sin_1 = sinf(2.0f * (float)M_PI * phase);
+            float sin_2 = sinf(4.0f * (float)M_PI * phase);
+            float sin_3 = sinf(6.0f * (float)M_PI * phase);
+            float sin_8 = sinf(16.0f * (float)M_PI * phase);
+            val = 0.60f * sin_1 + 0.22f * sin_2 + 0.10f * sin_3 + 0.08f * sin_8;
+            break;
+        }
         case SYNTH_TONE_SINE:
             val = sinf(2.0f * (float)M_PI * phase);
             break;
@@ -268,7 +278,7 @@ esp_err_t synth_init(esp_codec_dev_handle_t codec)
     }
     s_codec = codec;
 
-    init_wavetable(SYNTH_TONE_WARM_SYNTH); /* Default to Warm Synth */
+    init_wavetable(SYNTH_TONE_E_PIANO); /* Default to Electric Piano */
     init_phase_increments();
     init_envelope();
 

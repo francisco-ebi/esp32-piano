@@ -23,7 +23,7 @@ extern "C" {
  * @param quality_queue  Queue to receive chord_quality_t values
  *                       when the user taps a chord button.
  */
-esp_err_t ui_init(QueueHandle_t quality_queue);
+esp_err_t ui_init(QueueHandle_t quality_queue, QueueHandle_t scale_queue);
 
 /**
  * Update the displayed root note name (e.g. "C4").

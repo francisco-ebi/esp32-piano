@@ -51,6 +51,7 @@ static lv_obj_t *s_lbl_status      = NULL;  /* status/error text    */
 static lv_obj_t *s_btnmatrix      = NULL;   /* quality buttons      */
 
 static QueueHandle_t s_quality_queue = NULL;
+static QueueHandle_t s_scale_queue   = NULL;
 
 /* ── Button matrix map ────────────────────────────────────────── */
 
@@ -126,12 +127,15 @@ static void volume_slider_cb(lv_event_t *e)
 static void title_click_cb(lv_event_t *e)
 {
     lv_obj_t *lbl = lv_event_get_target(e);
-    static synth_tone_t s_tone = SYNTH_TONE_WARM_SYNTH;
+    static synth_tone_t s_tone = SYNTH_TONE_E_PIANO;
     
     s_tone = (s_tone + 1) % SYNTH_TONE_COUNT;
     synth_set_tone(s_tone);
     
     switch (s_tone) {
+    case SYNTH_TONE_E_PIANO:
+        lv_label_set_text(lbl, LV_SYMBOL_AUDIO "  Electric Piano");
+        break;
     case SYNTH_TONE_WARM_SYNTH:
         lv_label_set_text(lbl, LV_SYMBOL_AUDIO "  Warm Analog");
         break;
@@ -149,12 +153,26 @@ static void title_click_cb(lv_event_t *e)
     }
 }
 
+static void scale_click_cb(lv_event_t *e)
+{
+    lv_obj_t *lbl = lv_event_get_target(e);
+    static int s_scale_idx = 0;
+    
+    s_scale_idx = (s_scale_idx + 1) % SCALE_COUNT;
+    xQueueSend(s_scale_queue, &s_scale_idx, 0);
+    
+    char buf[32];
+    snprintf(buf, sizeof(buf), LV_SYMBOL_SETTINGS "  %s", s_scales[s_scale_idx].name);
+    lv_label_set_text(lbl, buf);
+}
+
 /* ── Public API ───────────────────────────────────────────────── */
 
-esp_err_t ui_init(QueueHandle_t quality_queue)
+esp_err_t ui_init(QueueHandle_t quality_queue, QueueHandle_t scale_queue)
 {
-    if (quality_queue == NULL) return ESP_ERR_INVALID_ARG;
+    if (quality_queue == NULL || scale_queue == NULL) return ESP_ERR_INVALID_ARG;
     s_quality_queue = quality_queue;
+    s_scale_queue   = scale_queue;
 
     init_styles();
 
@@ -162,14 +180,23 @@ esp_err_t ui_init(QueueHandle_t quality_queue)
     lv_obj_t *scr = lv_scr_act();
     lv_obj_add_style(scr, &s_style_bg, 0);
 
-    /* ---- Title ---- */
-    lv_obj_t *lbl_title = lv_label_create(scr);
-    lv_label_set_text(lbl_title, LV_SYMBOL_AUDIO "  Warm Analog");
-    lv_obj_set_style_text_color(lbl_title, COL_TEXT, 0);
-    lv_obj_set_style_text_font(lbl_title, &lv_font_montserrat_18, 0);
-    lv_obj_align(lbl_title, LV_ALIGN_TOP_MID, 0, 6);
-    lv_obj_add_flag(lbl_title, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(lbl_title, title_click_cb, LV_EVENT_CLICKED, NULL);
+    /* ---- Left Title: Tone Selector ---- */
+    lv_obj_t *lbl_tone = lv_label_create(scr);
+    lv_label_set_text(lbl_tone, LV_SYMBOL_AUDIO "  Electric Piano");
+    lv_obj_set_style_text_color(lbl_tone, COL_TEXT, 0);
+    lv_obj_set_style_text_font(lbl_tone, &lv_font_montserrat_14, 0);
+    lv_obj_align(lbl_tone, LV_ALIGN_TOP_LEFT, 12, 6);
+    lv_obj_add_flag(lbl_tone, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(lbl_tone, title_click_cb, LV_EVENT_CLICKED, NULL);
+
+    /* ---- Right Title: Scale Selector ---- */
+    lv_obj_t *lbl_scale = lv_label_create(scr);
+    lv_label_set_text(lbl_scale, LV_SYMBOL_SETTINGS "  Chromatic");
+    lv_obj_set_style_text_color(lbl_scale, COL_TEXT, 0);
+    lv_obj_set_style_text_font(lbl_scale, &lv_font_montserrat_14, 0);
+    lv_obj_align(lbl_scale, LV_ALIGN_TOP_RIGHT, -12, 6);
+    lv_obj_add_flag(lbl_scale, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(lbl_scale, scale_click_cb, LV_EVENT_CLICKED, NULL);
 
     /* ---- Info panel (note + chord info) ---- */
     lv_obj_t *panel = lv_obj_create(scr);

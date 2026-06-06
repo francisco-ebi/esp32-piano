@@ -92,3 +92,83 @@ const char *midi_note_name(uint8_t midi_note)
     snprintf(buf, sizeof(bufs[0]), "%s%d", s_note_names[note], octave);
     return buf;
 }
+
+/* ── Scales definition ─────────────────────────────────────────── */
+
+const scale_def_t s_scales[SCALE_COUNT] = {
+    { "Chromatic",         { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }, 12 },
+    { "C Major",           { 0, 2, 4, 5, 7, 9, 11 }, 7 },
+    { "C Natural Minor",   { 0, 2, 3, 5, 7, 8, 10 }, 7 },
+    { "C Harmonic Minor",  { 0, 2, 3, 5, 7, 8, 11 }, 7 },
+    { "C Double Harmonic", { 0, 1, 4, 5, 7, 8, 11 }, 7 },
+    { "C Neapolitan Min",  { 0, 1, 3, 5, 7, 8, 11 }, 7 },
+    { "C Pentatonic Maj",  { 0, 2, 4, 7, 9 }, 5 },
+    { "C Pentatonic Min",  { 0, 3, 5, 7, 10 }, 5 },
+};
+
+/* Helper: Snap a note to the nearest allowed note in the scale mask */
+static uint8_t quantize_note_to_scale(uint8_t note, uint16_t scale_mask)
+{
+    /* Search outwards from the target note (distance 0 to 6 semitones) */
+    for (int dist = 0; dist <= 6; dist++) {
+        int note_down = note - dist;
+        if (note_down >= 0 && ((1 << (note_down % 12)) & scale_mask)) {
+            return note_down;
+        }
+        int note_up = note + dist;
+        if (note_up <= 127 && ((1 << (note_up % 12)) & scale_mask)) {
+            return note_up;
+        }
+    }
+    return note;
+}
+
+/* Helper: Detect if the quantized chord notes match a standard chord quality */
+static chord_quality_t chord_detect_quality(const chord_t *chord)
+{
+    if (chord->note_count < 3) return CHORD_MAJOR;
+
+    uint8_t root = chord->notes[0];
+    uint8_t int1 = chord->notes[1] - root;
+    uint8_t int2 = chord->notes[2] - root;
+    uint8_t int3 = (chord->note_count == 4) ? (chord->notes[3] - root) : 0;
+
+    for (int q = 0; q < CHORD_QUALITY_COUNT; q++) {
+        if (s_note_counts[q] == chord->note_count) {
+            if (s_intervals[q][1] == int1 && s_intervals[q][2] == int2) {
+                if (chord->note_count == 3 || s_intervals[q][3] == int3) {
+                    return (chord_quality_t)q;
+                }
+            }
+        }
+    }
+    return chord->quality; /* Return original quality if it is non-standard */
+}
+
+chord_t chord_build_quantized(uint8_t root_note, chord_quality_t quality, int scale_idx)
+{
+    /* 1. Build the scale bitmask */
+    uint16_t scale_mask = 0xFFF; /* Default Chromatic (all notes allowed) */
+    if (scale_idx >= 0 && scale_idx < SCALE_COUNT) {
+        scale_mask = 0;
+        for (int i = 0; i < s_scales[scale_idx].note_count; i++) {
+            scale_mask |= (1 << s_scales[scale_idx].intervals[i]);
+        }
+    }
+
+    /* 2. Quantize the root note first so we build on a valid scale degree */
+    uint8_t quantized_root = quantize_note_to_scale(root_note, scale_mask);
+
+    /* 3. Build the standard chord intervals on the quantized root */
+    chord_t chord = chord_build(quantized_root, quality);
+
+    /* 4. Snap each chord note to the nearest scale degree */
+    for (int i = 0; i < chord.note_count; i++) {
+        chord.notes[i] = quantize_note_to_scale(chord.notes[i], scale_mask);
+    }
+
+    /* 5. Readjust the chord's display quality to match the actual quantized intervals */
+    chord.quality = chord_detect_quality(&chord);
+
+    return chord;
+}

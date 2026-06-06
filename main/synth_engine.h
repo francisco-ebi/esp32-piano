@@ -19,7 +19,8 @@ extern "C" {
 #define SYNTH_MAX_VOICES    4       /* max notes in any chord (7th = 4) */
 
 typedef enum {
-    SYNTH_TONE_WARM_SYNTH = 0,
+    SYNTH_TONE_E_PIANO = 0,
+    SYNTH_TONE_WARM_SYNTH,
     SYNTH_TONE_SINE,
     SYNTH_TONE_TRIANGLE,
     SYNTH_TONE_SAWTOOTH,
