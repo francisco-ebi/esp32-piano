@@ -41,6 +41,9 @@
 #include "esp_log.h"
 #include "esp_check.h"
 
+#include "ui.h"
+#include "bsp/esp-box-3.h"
+
 static const char *TAG = "usb_midi";
 
 /* ── USB Audio / MIDI class constants ─────────────────────────── */
@@ -167,6 +170,13 @@ static void midi_in_xfer_cb(usb_transfer_t *xfer)
     } else {
         /* Device disconnected or error — stop re-submitting */
         s_xfer_done = true;
+        if (!s_dev_gone && xfer->status != USB_TRANSFER_STATUS_NO_DEVICE) {
+            bsp_display_lock(0);
+            char buf[32];
+            snprintf(buf, sizeof(buf), "USB: Transfer Error %d", xfer->status);
+            ui_update_status(buf, true);
+            bsp_display_unlock();
+        }
     }
 }
 
@@ -181,6 +191,9 @@ static esp_err_t open_midi_device(uint8_t dev_addr)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to open device addr %d: %s",
                  dev_addr, esp_err_to_name(err));
+        bsp_display_lock(0);
+        ui_update_status("Err: USB Open Failed", true);
+        bsp_display_unlock();
         return err;
     }
 
@@ -191,6 +204,9 @@ static esp_err_t open_midi_device(uint8_t dev_addr)
         ESP_LOGE(TAG, "Failed to get config descriptor");
         usb_host_device_close(s_client_hdl, s_dev_hdl);
         s_dev_hdl = NULL;
+        bsp_display_lock(0);
+        ui_update_status("Err: Get Config Failed", true);
+        bsp_display_unlock();
         return ESP_FAIL;
     }
 
@@ -201,6 +217,9 @@ static esp_err_t open_midi_device(uint8_t dev_addr)
         ESP_LOGW(TAG, "No MIDI Streaming interface found — ignoring device");
         usb_host_device_close(s_client_hdl, s_dev_hdl);
         s_dev_hdl = NULL;
+        bsp_display_lock(0);
+        ui_update_status("Err: Not a MIDI Device", true);
+        bsp_display_unlock();
         return ESP_ERR_NOT_FOUND;
     }
 
@@ -211,6 +230,9 @@ static esp_err_t open_midi_device(uint8_t dev_addr)
         ESP_LOGE(TAG, "Failed to claim interface %d", s_midi_intf_num);
         usb_host_device_close(s_client_hdl, s_dev_hdl);
         s_dev_hdl = NULL;
+        bsp_display_lock(0);
+        ui_update_status("Err: Claim Intf Failed", true);
+        bsp_display_unlock();
         return err;
     }
 
@@ -221,6 +243,9 @@ static esp_err_t open_midi_device(uint8_t dev_addr)
         usb_host_interface_release(s_client_hdl, s_dev_hdl, s_midi_intf_num);
         usb_host_device_close(s_client_hdl, s_dev_hdl);
         s_dev_hdl = NULL;
+        bsp_display_lock(0);
+        ui_update_status("Err: Alloc Transfer Failed", true);
+        bsp_display_unlock();
         return err;
     }
 
@@ -240,11 +265,17 @@ static esp_err_t open_midi_device(uint8_t dev_addr)
         usb_host_interface_release(s_client_hdl, s_dev_hdl, s_midi_intf_num);
         usb_host_device_close(s_client_hdl, s_dev_hdl);
         s_dev_hdl = NULL;
+        bsp_display_lock(0);
+        ui_update_status("Err: Submit Transfer Failed", true);
+        bsp_display_unlock();
         return err;
     }
 
     ESP_LOGI(TAG, "MIDI device opened (addr %d, intf %d, ep 0x%02X)",
              dev_addr, s_midi_intf_num, s_midi_in_ep);
+    bsp_display_lock(0);
+    ui_update_status("MIDI Keyboard Connected!", false);
+    bsp_display_unlock();
     return ESP_OK;
 }
 
@@ -279,10 +310,16 @@ static void client_event_cb(const usb_host_client_event_msg_t *msg,
     case USB_HOST_CLIENT_EVENT_NEW_DEV:
         ESP_LOGI(TAG, "New USB device (addr %d)", msg->new_dev.address);
         s_new_dev_addr = msg->new_dev.address;
+        bsp_display_lock(0);
+        ui_update_status("USB: Device connected...", false);
+        bsp_display_unlock();
         break;
     case USB_HOST_CLIENT_EVENT_DEV_GONE:
         ESP_LOGW(TAG, "USB device disconnected");
         s_dev_gone = true;
+        bsp_display_lock(0);
+        ui_update_status("USB: Device disconnected", false);
+        bsp_display_unlock();
         break;
     default:
         break;

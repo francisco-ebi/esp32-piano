@@ -203,27 +203,10 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.1.4
-  espressif/usb:
-    component_hash: 1d90d7c7b0682dbfcc36f47cf5acf224a5cfb850a62f39cd86d3159cfec12a81
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=5.4'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    targets:
-    - esp32s2
-    - esp32s3
-    - esp32s31
-    - esp32p4
-    - esp32h4
-    - linux
-    version: 1.4.1
   idf:
     source:
       type: idf
-    version: 6.0.1
+    version: 5.3.5
   lvgl/lvgl:
     component_hash: 17e68bfd21f0edf4c3ee838e2273da840bf3930e5dbc3bfa6c1190c3aed41f9f
     dependencies: []
@@ -233,8 +216,7 @@ dependencies:
     version: 9.4.0
 direct_dependencies:
 - espressif/esp-box-3
-- espressif/usb
 - idf
-manifest_hash: 3c48fe2da088adfaab0a173e5c229a84c932c10fb9966906fad84bfcd09f3072
+manifest_hash: a279d1a85b8fbafb3eab828d154c5302188d952bf711f858e866fd5e409487fe
 target: esp32s3
-version: 3.0.0
+version: 2.0.0

@@ -8,4 +8,6 @@ idf_component_register(
         "ui.c"
     INCLUDE_DIRS
         "."
+    PRIV_REQUIRES
+        usb
 )

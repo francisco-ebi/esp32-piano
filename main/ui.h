@@ -48,6 +48,13 @@ void ui_update_chord(const chord_t *chord);
  */
 void ui_set_active_quality(chord_quality_t quality);
 
+/**
+ * Update the status/error message display.
+ *
+ * MUST be called inside bsp_display_lock() / bsp_display_unlock().
+ */
+void ui_update_status(const char *status, bool is_error);
+
 #ifdef __cplusplus
 }
 #endif

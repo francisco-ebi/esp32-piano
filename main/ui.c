@@ -45,6 +45,7 @@ static const char *TAG = "ui";
 static lv_obj_t *s_lbl_note       = NULL;   /* big root note        */
 static lv_obj_t *s_lbl_chord_name = NULL;   /* "C4 Major"           */
 static lv_obj_t *s_lbl_chord_notes = NULL;  /* "C4 · E4 · G4"      */
+static lv_obj_t *s_lbl_status      = NULL;  /* status/error text    */
 static lv_obj_t *s_btnmatrix      = NULL;   /* quality buttons      */
 
 static QueueHandle_t s_quality_queue = NULL;
@@ -135,11 +136,12 @@ esp_err_t ui_init(QueueHandle_t quality_queue)
     /* ---- Info panel (note + chord info) ---- */
     lv_obj_t *panel = lv_obj_create(scr);
     lv_obj_add_style(panel, &s_style_panel, 0);
-    lv_obj_set_size(panel, 300, 95);
+    lv_obj_set_size(panel, 300, 96);
     lv_obj_align(panel, LV_ALIGN_TOP_MID, 0, 32);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(panel, 2, 0);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
 
     /* Big root note */
@@ -160,6 +162,12 @@ esp_err_t ui_init(QueueHandle_t quality_queue)
     lv_obj_set_style_text_color(s_lbl_chord_notes, COL_TEXT_SEC, 0);
     lv_obj_set_style_text_font(s_lbl_chord_notes,
                                &lv_font_montserrat_14, 0);
+
+    /* Status label */
+    s_lbl_status = lv_label_create(panel);
+    lv_label_set_text(s_lbl_status, "USB: Idle");
+    lv_obj_set_style_text_color(s_lbl_status, COL_TEXT_SEC, 0);
+    lv_obj_set_style_text_font(s_lbl_status, &lv_font_montserrat_14, 0);
 
     /* ---- Chord quality button matrix ---- */
     s_btnmatrix = lv_btnmatrix_create(scr);
@@ -236,4 +244,15 @@ void ui_set_active_quality(chord_quality_t quality)
     }
     lv_btnmatrix_set_btn_ctrl(s_btnmatrix, (uint16_t)quality,
                               LV_BTNMATRIX_CTRL_CHECKED);
+}
+
+void ui_update_status(const char *status, bool is_error)
+{
+    if (s_lbl_status == NULL) return;
+    lv_label_set_text(s_lbl_status, status ? status : "");
+    if (is_error) {
+        lv_obj_set_style_text_color(s_lbl_status, lv_color_hex(0xff3b30), 0); /* Soft red */
+    } else {
+        lv_obj_set_style_text_color(s_lbl_status, COL_TEXT_SEC, 0); /* Slate gray */
+    }
 }

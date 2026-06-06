@@ -18,6 +18,8 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "esp_log.h"
+#include "esp_system.h"
+
 
 #include "bsp/esp-box-3.h"
 
@@ -104,40 +106,57 @@ void app_main(void)
 
     ESP_LOGI(TAG, "═══ ESP32-S3-Box-3 MIDI Chord Generator ═══");
 
-    /* ──── 1. BSP: I2C bus (needed by display, touch, codec) ──── */
-    ESP_ERROR_CHECK(bsp_i2c_init());
-    ESP_LOGI(TAG, "I2C initialised");
-
-    /* ──── 2. BSP: Display + LVGL ──── */
-    bsp_display_start();
-    bsp_display_brightness_set(100);
-    ESP_LOGI(TAG, "Display + LVGL started");
-
-    /* ──── 3. Audio HAL (ES8311 codec) ──── */
-    ESP_ERROR_CHECK(audio_hal_init());
-
-    /* ──── 4. Synth engine (starts render task on Core 1) ──── */
-    ESP_ERROR_CHECK(synth_init(audio_hal_get_codec()));
-
-    /* ──── 5. Queues ──── */
+    /* ──── 1. Queues & USB Host early (secures Level 1 interrupts first) ──── */
     s_midi_queue    = xQueueCreate(MIDI_QUEUE_LEN,
                                    sizeof(midi_note_event_t));
     s_quality_queue = xQueueCreate(QUALITY_QUEUE_LEN,
                                    sizeof(chord_quality_t));
     assert(s_midi_queue && s_quality_queue);
 
+    esp_err_t usb_err = usb_midi_host_init(s_midi_queue);
+    if (usb_err != ESP_OK) {
+        ESP_LOGE(TAG, "USB Host failed to start: %s", esp_err_to_name(usb_err));
+    }
+
+    /* ──── 2. BSP: I2C bus (needed by display, touch, codec) ──── */
+    ESP_ERROR_CHECK(bsp_i2c_init());
+    ESP_LOGI(TAG, "I2C initialised");
+
+    /* ──── 3. BSP: Display + LVGL ──── */
+    bsp_display_start();
+    bsp_display_brightness_set(100);
+    ESP_LOGI(TAG, "Display + LVGL started");
+
+    /* ──── 4. Audio HAL (ES8311 codec) ──── */
+    ESP_ERROR_CHECK(audio_hal_init());
+
+    /* ──── 5. Synth engine (starts render task on Core 1) ──── */
+    ESP_ERROR_CHECK(synth_init(audio_hal_get_codec()));
+
     /* ──── 6. LVGL UI ──── */
     bsp_display_lock(0);
     ESP_ERROR_CHECK(ui_init(s_quality_queue));
+    
+    /* Check last reset reason and show on UI if it was anomalous, else show USB status */
+    esp_reset_reason_t reason = esp_reset_reason();
+    if (reason == ESP_RST_PANIC) {
+        ui_update_status("Reset: Hardware Panic!", true);
+    } else if (reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT) {
+        ui_update_status("Reset: Watchdog Timeout!", true);
+    } else if (reason == ESP_RST_BROWNOUT) {
+        ui_update_status("Reset: Brownout (Low Power)", true);
+    } else {
+        if (usb_err != ESP_OK) {
+            ui_update_note("USB ERR");
+            char buf[64];
+            snprintf(buf, sizeof(buf), "USB Init Failed: %s", esp_err_to_name(usb_err));
+            ui_update_status(buf, true);
+        } else {
+            ui_update_status("USB Host: Ready. Connect Keyboard", false);
+        }
+    }
     bsp_display_unlock();
     ESP_LOGI(TAG, "UI ready");
-
-    /* ──── 7. USB MIDI Host ──── */
-    esp_err_t err = usb_midi_host_init(s_midi_queue);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "USB Host failed to start: %s", esp_err_to_name(err));
-        ui_update_note("USB ERR");
-    }
 
     ESP_LOGI(TAG, "All systems go — connect a MIDI keyboard!");
     ESP_LOGI(TAG, "Listening for notes C4–B4 (MIDI 60–71)");
