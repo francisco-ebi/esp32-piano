@@ -33,8 +33,8 @@ static const char *TAG = "main";
 
 /* ── Configuration ────────────────────────────────────────────── */
 
-#define MIDI_NOTE_MIN   60      /* C4 */
-#define MIDI_NOTE_MAX   71      /* B4 */
+#define MIDI_NOTE_MIN   48      /* C3 */
+#define MIDI_NOTE_MAX   83      /* B5 */
 #define MIDI_QUEUE_LEN  16
 #define QUALITY_QUEUE_LEN 4
 #define SCALE_QUEUE_LEN   4
@@ -61,13 +61,13 @@ static void handle_note_on(uint8_t note)
     synth_set_chord(&chord);
 
     bsp_display_lock(0);
-    ui_update_note(midi_note_name(note));
+    ui_update_note(midi_note_name(note, s_current_scale));
     ui_update_chord(&chord);
     bsp_display_unlock();
 
     ESP_LOGI(TAG, "Note ON: %s  → %s %s (Scale: %s)",
-             midi_note_name(note),
-             midi_note_name(chord.notes[0]),
+             midi_note_name(note, s_current_scale),
+             midi_note_name(chord.notes[0], chord.scale_idx),
              chord_quality_name(chord.quality),
              s_scales[s_current_scale].name);
 }
@@ -84,7 +84,7 @@ static void handle_note_off(uint8_t note)
     ui_update_note("---");
     bsp_display_unlock();
 
-    ESP_LOGI(TAG, "Note OFF: %s", midi_note_name(note));
+    ESP_LOGI(TAG, "Note OFF: %s", midi_note_name(note, s_current_scale));
 }
 
 static void handle_quality_change(chord_quality_t quality)
@@ -182,7 +182,7 @@ void app_main(void)
     ESP_LOGI(TAG, "UI ready");
 
     ESP_LOGI(TAG, "All systems go — connect a MIDI keyboard!");
-    ESP_LOGI(TAG, "Listening for notes C4–B4 (MIDI 60–71)");
+    ESP_LOGI(TAG, "Listening for notes C3–B5 (MIDI 48–83)");
 
     /* ──── 8. Main event loop ──── */
     while (true) {

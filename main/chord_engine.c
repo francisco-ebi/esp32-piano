@@ -40,9 +40,23 @@ static const char *s_quality_short[CHORD_QUALITY_COUNT] = {
     "Maj", "Min", "Dim", "Aug", "Dom7", "Maj7", "Min7",
 };
 
-static const char *s_note_names[12] = {
-    "C", "C#", "D", "D#", "E", "F",
-    "F#", "G", "G#", "A", "A#", "B",
+static const char *s_scale_note_names[SCALE_COUNT][12] = {
+    /* Chromatic */
+    { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" },
+    /* C Major */
+    { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" },
+    /* C Natural Minor */
+    { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" },
+    /* C Harmonic Minor */
+    { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "A#", "B" },
+    /* C Double Harmonic */
+    { "C", "Db", "D", "D#", "E", "F", "F#", "G", "Ab", "A", "A#", "B" },
+    /* C Neapolitan Minor */
+    { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "A#", "B" },
+    /* C Pentatonic Major */
+    { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" },
+    /* C Pentatonic Minor */
+    { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B" },
 };
 
 /* ── Public API ───────────────────────────────────────────────── */
@@ -56,6 +70,7 @@ chord_t chord_build(uint8_t root_note, chord_quality_t quality)
 
     chord.root      = root_note;
     chord.quality   = quality;
+    chord.scale_idx = 0; /* default Chromatic */
     chord.note_count = s_note_counts[quality];
 
     for (int i = 0; i < chord.note_count; i++) {
@@ -76,7 +91,7 @@ const char *chord_quality_short_name(chord_quality_t quality)
     return s_quality_short[quality];
 }
 
-const char *midi_note_name(uint8_t midi_note)
+const char *midi_note_name(uint8_t midi_note, int scale_idx)
 {
     /* Rotating buffer — 4 slots so callers can use up to 4 results
        before the first one gets overwritten.                        */
@@ -89,7 +104,8 @@ const char *midi_note_name(uint8_t midi_note)
     int note   = midi_note % 12;
     int octave = (midi_note / 12) - 1;          /* MIDI octave convention */
 
-    snprintf(buf, sizeof(bufs[0]), "%s%d", s_note_names[note], octave);
+    int s_idx = (scale_idx >= 0 && scale_idx < SCALE_COUNT) ? scale_idx : 0;
+    snprintf(buf, sizeof(bufs[0]), "%s%d", s_scale_note_names[s_idx][note], octave);
     return buf;
 }
 
@@ -169,6 +185,7 @@ chord_t chord_build_quantized(uint8_t root_note, chord_quality_t quality, int sc
 
     /* 5. Readjust the chord's display quality to match the actual quantized intervals */
     chord.quality = chord_detect_quality(&chord);
+    chord.scale_idx = scale_idx;
 
     return chord;
 }

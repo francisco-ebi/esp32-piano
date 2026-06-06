@@ -298,21 +298,21 @@ void ui_update_chord(const chord_t *chord)
     if (s_lbl_chord_name) {
         char buf[32];
         snprintf(buf, sizeof(buf), "%s %s",
-                 midi_note_name(chord->root),
+                 midi_note_name(chord->root, chord->scale_idx),
                  chord_quality_name(chord->quality));
         lv_label_set_text(s_lbl_chord_name, buf);
     }
 
-    /* Note list: "C4 · E4 · G4" */
+    /* Note list: "C4 | E4 | G4" */
     if (s_lbl_chord_notes) {
         char buf[48] = { 0 };
         int  off     = 0;
         for (int i = 0; i < chord->note_count; i++) {
             if (i > 0) {
-                off += snprintf(buf + off, sizeof(buf) - off, " · ");
+                off += snprintf(buf + off, sizeof(buf) - off, " | ");
             }
             off += snprintf(buf + off, sizeof(buf) - off, "%s",
-                            midi_note_name(chord->notes[i]));
+                            midi_note_name(chord->notes[i], chord->scale_idx));
         }
         lv_label_set_text(s_lbl_chord_notes, buf);
     }

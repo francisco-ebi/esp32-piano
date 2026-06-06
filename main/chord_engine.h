@@ -35,6 +35,7 @@ typedef struct {
     uint8_t         note_count;             /* 3 for triads, 4 for 7ths  */
     chord_quality_t quality;
     uint8_t         root;                   /* root MIDI note            */
+    int             scale_idx;              /* scale used to build chord */
 } chord_t;
 
 /* ── Scale descriptor ─────────────────────────────────────────── */
@@ -64,11 +65,10 @@ const char *chord_quality_name(chord_quality_t quality);
 const char *chord_quality_short_name(chord_quality_t quality);
 
 /**
- * Note name with octave, e.g. "C4", "F#5".
- * Uses a small internal rotating buffer — safe to call up to 4 times
- * before the first result is overwritten.  Not thread-safe.
+ * Note name with octave, e.g. "C4", "F#5", or "Db3".
+ * Uses the scale index to resolve correct flats or sharps.
  */
-const char *midi_note_name(uint8_t midi_note);
+const char *midi_note_name(uint8_t midi_note, int scale_idx);
 
 #ifdef __cplusplus
 }

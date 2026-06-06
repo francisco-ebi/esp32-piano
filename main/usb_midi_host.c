@@ -43,8 +43,18 @@
 
 #include "ui.h"
 #include "bsp/esp-box-3.h"
+#include "freertos/timers.h"
 
 static const char *TAG = "usb_midi";
+
+static TimerHandle_t s_status_timer = NULL;
+
+static void status_timer_callback(TimerHandle_t xTimer)
+{
+    bsp_display_lock(0);
+    ui_update_status("", false);
+    bsp_display_unlock();
+}
 
 /* ── USB Audio / MIDI class constants ─────────────────────────── */
 
@@ -273,6 +283,13 @@ static esp_err_t open_midi_device(uint8_t dev_addr)
     bsp_display_lock(0);
     ui_update_status("MIDI Keyboard Connected!", false);
     bsp_display_unlock();
+
+    if (s_status_timer == NULL) {
+        s_status_timer = xTimerCreate("status_timer", pdMS_TO_TICKS(3000), pdFALSE, NULL, status_timer_callback);
+    }
+    if (s_status_timer) {
+        xTimerStart(s_status_timer, 0);
+    }
     return ESP_OK;
 }
 
@@ -311,6 +328,9 @@ static void client_event_cb(const usb_host_client_event_msg_t *msg,
     case USB_HOST_CLIENT_EVENT_DEV_GONE:
         ESP_LOGW(TAG, "USB device disconnected");
         s_dev_gone = true;
+        if (s_status_timer) {
+            xTimerStop(s_status_timer, 0);
+        }
         bsp_display_lock(0);
         ui_update_status("USB: Device disconnected", false);
         bsp_display_unlock();
