@@ -18,6 +18,17 @@ extern "C" {
 #define SYNTH_SAMPLE_RATE   44100
 #define SYNTH_MAX_VOICES    4       /* max notes in any chord (7th = 4) */
 
+typedef enum {
+    SYNTH_TONE_WARM_SYNTH = 0,
+    SYNTH_TONE_SINE,
+    SYNTH_TONE_TRIANGLE,
+    SYNTH_TONE_SAWTOOTH,
+    SYNTH_TONE_COUNT
+} synth_tone_t;
+
+/** Change the active oscillator waveform. */
+void synth_set_tone(synth_tone_t tone);
+
 /**
  * Initialise the synth engine and start the audio render task.
  * @param codec  Codec handle from audio_hal_get_codec().

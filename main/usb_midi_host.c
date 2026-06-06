@@ -217,9 +217,6 @@ static esp_err_t open_midi_device(uint8_t dev_addr)
         ESP_LOGW(TAG, "No MIDI Streaming interface found — ignoring device");
         usb_host_device_close(s_client_hdl, s_dev_hdl);
         s_dev_hdl = NULL;
-        bsp_display_lock(0);
-        ui_update_status("Err: Not a MIDI Device", true);
-        bsp_display_unlock();
         return ESP_ERR_NOT_FOUND;
     }
 

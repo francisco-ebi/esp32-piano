@@ -25,6 +25,8 @@
 
 #include "lvgl.h"
 #include "esp_log.h"
+#include "audio_hal.h"
+#include "synth_engine.h"
 
 static const char *TAG = "ui";
 
@@ -113,6 +115,40 @@ static void btnmatrix_cb(lv_event_t *e)
     ESP_LOGI(TAG, "Quality selected: %s", chord_quality_name(quality));
 }
 
+static void volume_slider_cb(lv_event_t *e)
+{
+    lv_obj_t *slider = lv_event_get_target(e);
+    int volume = lv_slider_get_value(slider);
+    audio_hal_set_volume(volume);
+    ESP_LOGI(TAG, "Volume set to %d%%", volume);
+}
+
+static void title_click_cb(lv_event_t *e)
+{
+    lv_obj_t *lbl = lv_event_get_target(e);
+    static synth_tone_t s_tone = SYNTH_TONE_WARM_SYNTH;
+    
+    s_tone = (s_tone + 1) % SYNTH_TONE_COUNT;
+    synth_set_tone(s_tone);
+    
+    switch (s_tone) {
+    case SYNTH_TONE_WARM_SYNTH:
+        lv_label_set_text(lbl, LV_SYMBOL_AUDIO "  Warm Analog");
+        break;
+    case SYNTH_TONE_SINE:
+        lv_label_set_text(lbl, LV_SYMBOL_AUDIO "  Pure Sine");
+        break;
+    case SYNTH_TONE_TRIANGLE:
+        lv_label_set_text(lbl, LV_SYMBOL_AUDIO "  Warm Triangle");
+        break;
+    case SYNTH_TONE_SAWTOOTH:
+        lv_label_set_text(lbl, LV_SYMBOL_AUDIO "  Bright Sawtooth");
+        break;
+    default:
+        break;
+    }
+}
+
 /* ── Public API ───────────────────────────────────────────────── */
 
 esp_err_t ui_init(QueueHandle_t quality_queue)
@@ -128,16 +164,18 @@ esp_err_t ui_init(QueueHandle_t quality_queue)
 
     /* ---- Title ---- */
     lv_obj_t *lbl_title = lv_label_create(scr);
-    lv_label_set_text(lbl_title, LV_SYMBOL_AUDIO "  MIDI Chord Generator");
+    lv_label_set_text(lbl_title, LV_SYMBOL_AUDIO "  Warm Analog");
     lv_obj_set_style_text_color(lbl_title, COL_TEXT, 0);
     lv_obj_set_style_text_font(lbl_title, &lv_font_montserrat_18, 0);
     lv_obj_align(lbl_title, LV_ALIGN_TOP_MID, 0, 6);
+    lv_obj_add_flag(lbl_title, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(lbl_title, title_click_cb, LV_EVENT_CLICKED, NULL);
 
     /* ---- Info panel (note + chord info) ---- */
     lv_obj_t *panel = lv_obj_create(scr);
     lv_obj_add_style(panel, &s_style_panel, 0);
-    lv_obj_set_size(panel, 300, 96);
-    lv_obj_align(panel, LV_ALIGN_TOP_MID, 0, 32);
+    lv_obj_set_size(panel, 268, 96);
+    lv_obj_align(panel, LV_ALIGN_TOP_LEFT, 12, 32);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -168,6 +206,26 @@ esp_err_t ui_init(QueueHandle_t quality_queue)
     lv_label_set_text(s_lbl_status, "USB: Idle");
     lv_obj_set_style_text_color(s_lbl_status, COL_TEXT_SEC, 0);
     lv_obj_set_style_text_font(s_lbl_status, &lv_font_montserrat_14, 0);
+
+    /* ---- Volume Slider ---- */
+    lv_obj_t *slider = lv_slider_create(scr);
+    lv_obj_set_size(slider, 16, 96);
+    lv_obj_align(slider, LV_ALIGN_TOP_RIGHT, -12, 32);
+    lv_slider_set_range(slider, 0, 100);
+    lv_slider_set_value(slider, 70, LV_ANIM_OFF); /* default vol 70% matching audio_hal */
+    
+    /* Apply styling to the slider */
+    lv_obj_set_style_bg_color(slider, COL_PANEL, LV_PART_MAIN);
+    lv_obj_set_style_border_width(slider, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(slider, COL_BTN_BORDER, LV_PART_MAIN);
+    
+    lv_obj_set_style_bg_color(slider, COL_BTN_ACTIVE, LV_PART_INDICATOR);
+    
+    lv_obj_set_style_bg_color(slider, COL_TEXT, LV_PART_KNOB);
+    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider, 1, LV_PART_KNOB); /* make knob slightly smaller */
+
+    lv_obj_add_event_cb(slider, volume_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     /* ---- Chord quality button matrix ---- */
     s_btnmatrix = lv_btnmatrix_create(scr);

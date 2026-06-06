@@ -87,12 +87,59 @@ static esp_codec_dev_handle_t s_codec = NULL;
 
 /* ── Init helpers ─────────────────────────────────────────────── */
 
-static void init_sine_table(void)
+static void init_wavetable(synth_tone_t tone)
 {
     for (int i = 0; i < TABLE_SIZE; i++) {
-        s_sine_table[i] = (int16_t)(sinf(2.0f * (float)M_PI * i / TABLE_SIZE)
-                                    * 32767.0f);
+        float phase = (float)i / TABLE_SIZE;
+        float val = 0.0f;
+        
+        switch (tone) {
+        case SYNTH_TONE_SINE:
+            val = sinf(2.0f * (float)M_PI * phase);
+            break;
+            
+        case SYNTH_TONE_TRIANGLE:
+            if (phase < 0.25f) {
+                val = 4.0f * phase;
+            } else if (phase < 0.75f) {
+                val = 2.0f - 4.0f * phase;
+            } else {
+                val = -4.0f + 4.0f * phase;
+            }
+            break;
+            
+        case SYNTH_TONE_SAWTOOTH:
+            val = 2.0f * phase - 1.0f;
+            break;
+            
+        case SYNTH_TONE_WARM_SYNTH:
+        default: {
+            float tri_val;
+            if (phase < 0.25f) {
+                tri_val = 4.0f * phase;
+            } else if (phase < 0.75f) {
+                tri_val = 2.0f - 4.0f * phase;
+            } else {
+                tri_val = -4.0f + 4.0f * phase;
+            }
+            float sin_val1 = sinf(2.0f * (float)M_PI * phase);
+            float sin_val2 = sinf(4.0f * (float)M_PI * phase); /* 2nd harmonic */
+            val = 0.45f * sin_val1 + 0.40f * tri_val + 0.15f * sin_val2;
+            break;
+        }
+        }
+        
+        s_sine_table[i] = (int16_t)(val * 32767.0f);
     }
+}
+
+void synth_set_tone(synth_tone_t tone)
+{
+    if (tone >= SYNTH_TONE_COUNT) return;
+    portENTER_CRITICAL(&s_spinlock);
+    init_wavetable(tone);
+    portEXIT_CRITICAL(&s_spinlock);
+    ESP_LOGI(TAG, "Synth tone changed to: %d", tone);
 }
 
 static void init_phase_increments(void)
@@ -221,7 +268,7 @@ esp_err_t synth_init(esp_codec_dev_handle_t codec)
     }
     s_codec = codec;
 
-    init_sine_table();
+    init_wavetable(SYNTH_TONE_WARM_SYNTH); /* Default to Warm Synth */
     init_phase_increments();
     init_envelope();
 
