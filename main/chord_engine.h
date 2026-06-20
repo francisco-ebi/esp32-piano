@@ -36,6 +36,7 @@ typedef struct {
     chord_quality_t quality;
     uint8_t         root;                   /* root MIDI note            */
     int             scale_idx;              /* scale used to build chord */
+    uint8_t         key_root;               /* root key of the scale     */
 } chord_t;
 
 /* ── Scale descriptor ─────────────────────────────────────────── */
@@ -56,7 +57,10 @@ extern const scale_def_t s_scales[SCALE_COUNT];
 chord_t chord_build(uint8_t root_note, chord_quality_t quality);
 
 /** Build a chord from a root MIDI note, a quality, and a scale index. */
-chord_t chord_build_quantized(uint8_t root_note, chord_quality_t quality, int scale_idx);
+chord_t chord_build_quantized(uint8_t root_note, chord_quality_t quality, int scale_idx, uint8_t key_root);
+
+/** Apply inversion to a chord in-place (Root, 1st, 2nd, 3rd). */
+void chord_apply_inversion(chord_t *chord, int inversion);
 
 /** Human-readable full name, e.g. "Major", "Dominant 7th". */
 const char *chord_quality_name(chord_quality_t quality);
@@ -68,7 +72,7 @@ const char *chord_quality_short_name(chord_quality_t quality);
  * Note name with octave, e.g. "C4", "F#5", or "Db3".
  * Uses the scale index to resolve correct flats or sharps.
  */
-const char *midi_note_name(uint8_t midi_note, int scale_idx);
+const char *midi_note_name(uint8_t midi_note, int scale_idx, uint8_t key_root);
 
 #ifdef __cplusplus
 }

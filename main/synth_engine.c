@@ -25,6 +25,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_random.h"
 
 static const char *TAG = "synth";
 
@@ -73,14 +74,27 @@ static uint32_t     s_release_dec;
 
 /* "Pending" state — written by the API, read by the render task. */
 typedef struct {
-    voice_t  voices[SYNTH_MAX_VOICES];
-    int      voice_count;
-    bool     note_on;       /* true = start attack,  false = start release */
+    voice_t      voices[SYNTH_MAX_VOICES];
+    int          voice_count;
+    bool         note_on;       /* true = start attack,  false = start release */
+    chord_t      chord;
+    arp_config_t arp_config;
+    bool         arp_config_changed;
 } pending_state_t;
 
-static pending_state_t s_pending;
+static pending_state_t s_pending      = { .arp_config = { .mode = ARP_OFF, .bpm = 120, .time_sig = ARP_TIME_SIG_4_4 } };
 static volatile bool   s_pending_flag = false;
 static portMUX_TYPE    s_spinlock     = portMUX_INITIALIZER_UNLOCKED;
+
+/* Arpeggiator state (render task only) */
+static arp_config_t s_arp_config     = { .mode = ARP_OFF, .bpm = 120, .time_sig = ARP_TIME_SIG_4_4 };
+static chord_t      s_current_chord  = { 0 };
+static int          s_arp_index      = 0;
+static int          s_arp_direction  = 1;
+static uint32_t     s_arp_sample_cnt = 0;
+static uint32_t     s_arp_samples_per_step = 0;
+static uint32_t     s_arp_step_cnt   = 0;
+static uint32_t     s_arp_measure_steps = 16;
 
 /* Codec handle */
 static esp_codec_dev_handle_t s_codec = NULL;
@@ -181,12 +195,56 @@ static void render_buffer(int16_t *buf, int n)
         memcpy(s_voices, s_pending.voices, sizeof(s_voices));
         s_voice_count = s_pending.voice_count;
         bool note_on  = s_pending.note_on;
+
+        bool arp_changed = false;
+        if (s_pending.arp_config_changed) {
+            s_arp_config = s_pending.arp_config;
+            s_pending.arp_config_changed = false;
+            arp_changed = true;
+            if (s_arp_config.bpm > 0) {
+                if (s_arp_config.time_sig == ARP_TIME_SIG_6_8) {
+                    s_arp_samples_per_step = (SYNTH_SAMPLE_RATE * 60) / (s_arp_config.bpm * 3);
+                    s_arp_measure_steps = 6;
+                } else if (s_arp_config.time_sig == ARP_TIME_SIG_3_4) {
+                    s_arp_samples_per_step = (SYNTH_SAMPLE_RATE * 60) / (s_arp_config.bpm * 4);
+                    s_arp_measure_steps = 12;
+                } else {
+                    s_arp_samples_per_step = (SYNTH_SAMPLE_RATE * 60) / (s_arp_config.bpm * 4);
+                    s_arp_measure_steps = 16;
+                }
+            }
+        }
+
+        bool chord_changed = false;
+        if (memcmp(&s_current_chord, &s_pending.chord, sizeof(chord_t)) != 0) {
+            s_current_chord = s_pending.chord;
+            chord_changed = true;
+        }
+
         s_pending_flag = false;
         portEXIT_CRITICAL(&s_spinlock);
 
         if (note_on) {
-            s_env_state = ENV_ATTACK;
-            s_env_level = 0;
+            if (chord_changed || arp_changed || s_env_state == ENV_IDLE) {
+                s_env_state = ENV_ATTACK;
+                s_env_level = 0;
+                s_arp_index = 0;
+                s_arp_direction = 1;
+                s_arp_sample_cnt = 0;
+                s_arp_step_cnt = 0;
+
+                /* If Arp is ON, only voice 0 is active initially */
+                if (s_arp_config.mode != ARP_OFF && s_current_chord.note_count > 0) {
+                    for(int v = 1; v < SYNTH_MAX_VOICES; v++) {
+                        s_voices[v].active = false;
+                    }
+                    s_voices[0].active = true;
+                    s_voices[0].phase = 0;
+                    uint8_t note = s_current_chord.notes[s_arp_index];
+                    if (note > 127) note = 127;
+                    s_voices[0].phase_increment = s_phase_inc[note];
+                }
+            }
         } else {
             s_env_state = ENV_RELEASE;
         }
@@ -199,6 +257,59 @@ static void render_buffer(int16_t *buf, int n)
     }
 
     for (int i = 0; i < n; i++) {
+
+        /* ---- Arpeggiator Step ---- */
+        if (s_arp_config.mode != ARP_OFF && active > 0 && s_env_level > 0 && s_env_state != ENV_RELEASE) {
+            s_arp_sample_cnt++;
+            if (s_arp_sample_cnt >= s_arp_samples_per_step) {
+                s_arp_sample_cnt = 0;
+
+                s_arp_step_cnt++;
+                if (s_arp_step_cnt >= s_arp_measure_steps) {
+                    s_arp_step_cnt = 0;
+                    s_arp_index = 0;
+                    s_arp_direction = 1;
+                } else {
+                    int n_notes = s_current_chord.note_count;
+                    if (n_notes > 0) {
+                        switch (s_arp_config.mode) {
+                        case ARP_UP:
+                            s_arp_index = (s_arp_index + 1) % n_notes;
+                            break;
+                        case ARP_DOWN:
+                            s_arp_index = (s_arp_index - 1 + n_notes) % n_notes;
+                            break;
+                        case ARP_UP_DOWN:
+                            s_arp_index += s_arp_direction;
+                            if (s_arp_index >= n_notes) {
+                                s_arp_direction = -1;
+                                s_arp_index = n_notes > 1 ? n_notes - 2 : 0;
+                            } else if (s_arp_index < 0) {
+                                s_arp_direction = 1;
+                                s_arp_index = n_notes > 1 ? 1 : 0;
+                            }
+                            break;
+                        case ARP_RANDOM:
+                            s_arp_index = esp_random() % n_notes;
+                            break;
+                        default:
+                            break;
+                        }
+                    }
+                }
+
+                int n_notes = s_current_chord.note_count;
+                if (n_notes > 0) {
+                    uint8_t note = s_current_chord.notes[s_arp_index];
+                    if (note > 127) note = 127;
+                    s_voices[0].phase_increment = s_phase_inc[note];
+
+                    /* Retrigger envelope */
+                    s_env_state = ENV_ATTACK;
+                    s_env_level = 0;
+                }
+            }
+        }
 
         /* ---- Envelope update ---- */
         switch (s_env_state) {
@@ -302,34 +413,40 @@ void synth_set_chord(const chord_t *chord)
 {
     if (chord == NULL) return;
 
-    pending_state_t p = { 0 };
-    p.note_on     = true;
-    p.voice_count = chord->note_count;
+    portENTER_CRITICAL(&s_spinlock);
+    s_pending.note_on     = true;
+    s_pending.voice_count = chord->note_count;
+    s_pending.chord       = *chord;
 
-    for (int i = 0; i < chord->note_count && i < SYNTH_MAX_VOICES; i++) {
-        uint8_t note = chord->notes[i];
-        if (note > 127) note = 127;
-        p.voices[i].active          = true;
-        p.voices[i].phase           = 0;
-        p.voices[i].phase_increment = s_phase_inc[note];
+    for (int i = 0; i < SYNTH_MAX_VOICES; i++) {
+        if (i < chord->note_count) {
+            uint8_t note = chord->notes[i];
+            if (note > 127) note = 127;
+            s_pending.voices[i].active          = true;
+            s_pending.voices[i].phase           = 0;
+            s_pending.voices[i].phase_increment = s_phase_inc[note];
+        } else {
+            s_pending.voices[i].active = false;
+        }
     }
 
-    portENTER_CRITICAL(&s_spinlock);
-    s_pending      = p;
     s_pending_flag = true;
     portEXIT_CRITICAL(&s_spinlock);
 }
 
 void synth_note_off(void)
 {
-    pending_state_t p = { 0 };
-    p.note_on = false;
-    /* Keep the current voices alive so the release envelope works;
-       the render task will copy these but the note_on=false flag
-       tells it to start ENV_RELEASE rather than resetting voices.  */
     portENTER_CRITICAL(&s_spinlock);
-    /* Only update the flag, don't overwrite voices */
     s_pending.note_on = false;
     s_pending_flag    = true;
+    portEXIT_CRITICAL(&s_spinlock);
+}
+
+void synth_set_arp_config(arp_config_t config)
+{
+    portENTER_CRITICAL(&s_spinlock);
+    s_pending.arp_config = config;
+    s_pending.arp_config_changed = true;
+    s_pending_flag = true;
     portEXIT_CRITICAL(&s_spinlock);
 }
